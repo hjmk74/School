@@ -11,10 +11,12 @@ const PORT = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json());
 
-// MySQL connection
-const db = mysql.createConnection({
+// MySQL connection pool
+// A pool is more reliable for serverless deployments because individual
+// connections may be closed between requests.
+const db = mysql.createPool({
   host: process.env.DB_HOST,
-  port: Number(process.env.DB_PORT || 3306),
+  port: Number(process.env.DB_PORT || 4000),
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
@@ -23,16 +25,22 @@ const db = mysql.createConnection({
     process.env.DB_SSL === "true"
       ? { minVersion: "TLSv1.2" }
       : undefined,
+  waitForConnections: true,
+  connectionLimit: 5,
+  maxIdle: 2,
+  idleTimeout: 60000,
+  enableKeepAlive: true,
 });
 
-// Connect to MySQL
-db.connect((err) => {
+// Verify database connectivity without keeping a single connection open.
+db.getConnection((err, connection) => {
   if (err) {
     console.error("MySQL connection error:", err.message);
     return;
   }
 
-  console.log("Connected to MySQL");
+  console.log("Connected to TiDB Cloud successfully");
+  connection.release();
 });
 
 // Root route
