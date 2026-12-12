@@ -1,256 +1,98 @@
 import { useEffect, useMemo, useState } from "react";
+import { HiOutlineChartBar, HiOutlineClipboardList, HiOutlineAcademicCap } from "react-icons/hi";
 import api from "../services/api";
 
-function BarRow({ label, value }) {
+function ProgressBar({ label, value, detail }) {
   const safeValue = Math.max(0, Math.min(100, Number(value) || 0));
+  return <div className="space-y-2"><div className="flex items-center justify-between gap-3"><span className="text-sm font-medium text-slate-700">{label}</span><span className="text-sm font-bold tabular-nums text-slate-900">{safeValue.toFixed(1)}%</span></div><div className="h-2.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-cyan-500 transition-all duration-500" style={{ width: `${safeValue}%` }} /></div>{detail ? <p className="text-xs text-slate-500">{detail}</p> : null}</div>;
+}
 
-  return (
-    <div className="flex items-center gap-4">
-      <div className="w-32 text-sm text-slate-700">{label}</div>
-
-      <div className="flex-1">
-        <div className="h-3 w-full rounded-full bg-slate-200">
-          <div
-            className="h-3 rounded-full bg-blue-700 transition-all duration-500"
-            style={{ width: `${safeValue}%` }}
-          />
-        </div>
-      </div>
-
-      <div className="w-16 text-right text-sm font-semibold text-slate-900">
-        {safeValue}%
-      </div>
-    </div>
-  );
+function StatCard({ icon: Icon, label, value, caption }) {
+  return <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-center justify-between"><p className="text-sm font-medium text-slate-500">{label}</p><span className="rounded-xl bg-blue-50 p-2 text-blue-700"><Icon size={20} /></span></div><p className="mt-3 text-2xl font-bold tracking-tight text-slate-900">{value}</p><p className="mt-1 text-xs text-slate-500">{caption}</p></div>;
 }
 
 export default function Reports() {
   const [exams, setExams] = useState([]);
   const [classes, setClasses] = useState([]);
   const [passRate, setPassRate] = useState(0);
-
   const [grade, setGrade] = useState("ALL");
   const [tab, setTab] = useState("overview");
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    Promise.all([
-      api.get("/classes"),
-      api.get("/dashboard/exam-performance"),
-      api.get("/dashboard/pass-rate"),
-    ])
+    let active = true;
+    Promise.all([api.get("/classes"), api.get("/dashboard/exam-performance"), api.get("/dashboard/pass-rate")])
       .then(([classesRes, performanceRes, passRateRes]) => {
-        setClasses(classesRes.data);
-        setExams(performanceRes.data);
-        setPassRate(passRateRes.data.pass_rate || 0);
+        if (!active) return;
+        setClasses(Array.isArray(classesRes.data) ? classesRes.data : []);
+        setExams(Array.isArray(performanceRes.data) ? performanceRes.data : []);
+        setPassRate(Number(passRateRes.data?.pass_rate) || 0);
       })
       .catch((err) => {
         console.error(err);
-        setError("Failed to fetch reports");
+        if (active) setError("We couldn't load academic reports. Please try again.");
       })
-      .finally(() => {
-        setLoading(false);
-      });
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, []);
 
-  const filteredExams = useMemo(() => {
-    return exams.filter((exam) =>
-      grade === "ALL" ? true : exam.class_name === grade,
-    );
-  }, [exams, grade]);
+  const filteredExams = useMemo(() => exams.filter((exam) => grade === "ALL" || exam.class_name === grade), [exams, grade]);
+  const metrics = useMemo(() => {
+    const examsWithResults = filteredExams.filter((exam) => Number(exam.total_mark) > 0);
+    const percentages = examsWithResults.map((exam) => Math.max(0, Math.min(100, (Number(exam.average_score) / Number(exam.total_mark)) * 100)));
+    const average = percentages.length ? percentages.reduce((sum, value) => sum + value, 0) / percentages.length : 0;
+    const highest = percentages.length ? Math.max(...percentages) : 0;
+    const lowest = percentages.length ? Math.min(...percentages) : 0;
+    return { average, highest, lowest, count: filteredExams.length, withResults: examsWithResults.length };
+  }, [filteredExams]);
 
-  const summary = useMemo(() => {
-    if (!filteredExams.length) {
-      return {
-        average: 0,
-        pass: passRate,
-        count: 0,
-      };
-    }
+  const classPerformance = useMemo(() => {
+    const groups = new Map();
+    filteredExams.forEach((exam) => {
+      const total = Number(exam.total_mark);
+      if (!(total > 0)) return;
+      const value = Math.max(0, Math.min(100, (Number(exam.average_score) / total) * 100));
+      const current = groups.get(exam.class_name) || { total: 0, count: 0 };
+      current.total += value;
+      current.count += 1;
+      groups.set(exam.class_name, current);
+    });
+    return [...groups.entries()].map(([name, item]) => ({ name, average: item.total / item.count, count: item.count })).sort((a, b) => b.average - a.average);
+  }, [filteredExams]);
 
-    const average =
-      filteredExams.reduce(
-        (acc, exam) => acc + (Number(exam.average_score) || 0),
-        0,
-      ) / filteredExams.length;
-
-    return {
-      average: Math.round(average),
-      pass: Math.round(passRate),
-      count: filteredExams.length,
-    };
-  }, [filteredExams, passRate]);
-
-  if (loading) {
-    return <p className="text-slate-700">Loading reports...</p>;
-  }
-
-  if (error) {
-    return <p className="text-red-600">{error}</p>;
-  }
+  if (loading) return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-slate-600">Loading reports...</div>;
+  if (error) return <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">{error}</div>;
 
   return (
-    <div className="space-y-6 text-base">
-      <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-md hover:shadow-xl transition-shadow duration-300">
-        <div className="flex flex-col lg:flex-row gap-4 lg:items-center lg:justify-between">
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => setTab("overview")}
-              className={`h-11 px-5 rounded-xl text-base font-semibold border transition-all ${
-                tab === "overview"
-                  ? "bg-blue-700 text-white border-blue-700 shadow-sm"
-                  : "bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100"
-              }`}
-            >
-              Overview
-            </button>
+    <div className="space-y-6">
+      <section className="rounded-3xl bg-gradient-to-br from-violet-700 via-indigo-800 to-blue-900 p-6 text-white shadow-lg sm:p-8">
+        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-indigo-100">School insights</p>
+        <div className="mt-2 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><h1 className="text-2xl font-bold sm:text-3xl">Academic reports</h1><p className="mt-2 max-w-xl text-sm leading-6 text-indigo-100">Review exam performance and compare the available academic results by grade.</p></div><div className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3"><p className="text-2xl font-bold">{exams.length}</p><p className="text-xs text-indigo-100">Exams in the report</p></div></div>
+      </section>
 
-            <button
-              onClick={() => setTab("exams")}
-              className={`h-11 px-5 rounded-xl text-base font-semibold border transition-all ${
-                tab === "exams"
-                  ? "bg-blue-700 text-white border-blue-700 shadow-sm"
-                  : "bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100"
-              }`}
-            >
-              Exam List
-            </button>
-          </div>
+      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-bold text-slate-900">Report filters</h2><p className="mt-1 text-sm text-slate-500">The grade filter applies to exam-based metrics and the exam list.</p></div><label className="w-full sm:w-64"><span className="sr-only">Filter reports by grade</span><select value={grade} onChange={(event) => setGrade(event.target.value)} className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"><option value="ALL">All grades</option>{classes.map((item) => <option key={item.id ?? item.classes_name} value={item.classes_name}>{item.classes_name}</option>)}</select></label></div>
+        <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="Report sections"><button role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")} className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${tab === "overview" ? "bg-blue-700 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>Overview</button><button role="tab" aria-selected={tab === "exams"} onClick={() => setTab("exams")} className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${tab === "exams" ? "bg-blue-700 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>Exam list</button></div>
+      </section>
 
-          <select
-            value={grade}
-            onChange={(e) => setGrade(e.target.value)}
-            className="h-11 w-60 rounded-xl border border-slate-200 bg-white px-4 text-base text-slate-900 outline-none focus:border-blue-300"
-          >
-            <option value="ALL">All Grades</option>
-            {classes.map((classItem) => (
-              <option key={classItem.id} value={classItem.classes_name}>
-                {classItem.classes_name}
-              </option>
-            ))}
-          </select>
+      {tab === "overview" ? <div className="space-y-6">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard icon={HiOutlineChartBar} label="Average exam score" value={`${metrics.average.toFixed(1)}%`} caption={`Across ${metrics.withResults} exams with results`} />
+          <StatCard icon={HiOutlineClipboardList} label="Exams in view" value={metrics.count} caption={grade === "ALL" ? "All grades" : grade} />
+          <StatCard icon={HiOutlineAcademicCap} label="Highest exam average" value={`${metrics.highest.toFixed(1)}%`} caption="Among exams in the selected view" />
+          <StatCard icon={HiOutlineChartBar} label="Lowest exam average" value={`${metrics.lowest.toFixed(1)}%`} caption="Among exams in the selected view" />
         </div>
 
-        <div className="mt-4 flex items-center justify-between text-sm text-slate-600">
-          <p>
-            Exams:{" "}
-            <span className="font-semibold text-slate-900">
-              {summary.count}
-            </span>
-          </p>
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><div className="mb-5"><h2 className="font-bold text-slate-900">Performance by grade</h2><p className="mt-1 text-sm text-slate-500">Average exam score, normalized to a percentage of each exam's total mark.</p></div>{classPerformance.length ? <div className="space-y-5">{classPerformance.map((item) => <ProgressBar key={item.name} label={item.name || "Unassigned grade"} value={item.average} detail={`${item.count} exam${item.count === 1 ? "" : "s"} included`} />)}</div> : <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">No exam averages are available for this grade.</p>}</section>
 
-          <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-800">
-            {grade === "ALL" ? "All Grades" : grade}
-          </span>
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><div className="mb-5"><h2 className="font-bold text-slate-900">School-wide pass rate</h2><p className="mt-1 text-sm text-slate-500">All recorded exam results across the school.</p></div><div className="flex items-end gap-3"><p className="text-5xl font-bold tracking-tight text-slate-900">{passRate.toFixed(1)}%</p><span className="mb-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">School-wide</span></div><div className="mt-5"><ProgressBar label="Students passing (mark ≥ 50)" value={passRate} /></div><p className="mt-5 rounded-xl bg-amber-50 p-4 text-xs leading-5 text-amber-800">This pass rate is returned by a school-wide API endpoint. It does not change when a specific grade is selected above.</p></section>
         </div>
-      </div>
-
-      {tab === "overview" ? (
-        <div className="grid grid-cols-12 gap-6">
-          <div className="col-span-12 lg:col-span-6 rounded-2xl bg-white border border-slate-200 p-6 shadow-md hover:shadow-lg transition-shadow">
-            <h3 className="text-lg font-semibold text-slate-900">
-              Overall Performance
-            </h3>
-            <p className="text-sm text-slate-600 mt-1">Average and pass rate</p>
-
-            <div className="mt-6 space-y-4">
-              <BarRow label="Average" value={summary.average} />
-              <BarRow label="Pass rate" value={summary.pass} />
-            </div>
-          </div>
-
-          <div className="col-span-12 lg:col-span-6 rounded-2xl bg-white border border-slate-200 p-6 shadow-md hover:shadow-lg transition-shadow">
-            <h3 className="text-lg font-semibold text-slate-900">
-              Quick Stats
-            </h3>
-            <p className="text-sm text-slate-600 mt-1">Useful indicators</p>
-
-            <div className="mt-6 space-y-4">
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-5 flex items-center justify-between">
-                <p className="text-sm text-slate-600">Selected grade</p>
-                <p className="text-base font-semibold text-slate-900">
-                  {grade === "ALL" ? "All Grades" : grade}
-                </p>
-              </div>
-
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-5 flex items-center justify-between">
-                <p className="text-sm text-slate-600">Exams in view</p>
-                <p className="text-base font-semibold text-slate-900">
-                  {summary.count}
-                </p>
-              </div>
-
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-5 flex items-center justify-between">
-                <p className="text-sm text-slate-600">Data mode</p>
-                <p className="text-base font-semibold text-slate-900">API</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {tab === "exams" ? (
-        <div className="rounded-2xl bg-white border border-slate-200 shadow-md overflow-hidden">
-          <div className="px-6 py-5 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="text-lg font-semibold text-slate-900">Exam List</h3>
-            <p className="text-sm text-slate-600">
-              {filteredExams.length} exams
-            </p>
-          </div>
-
-          <div className="max-h-[calc(100vh-290px)] overflow-y-auto custom-scroll">
-            <table className="w-full text-base">
-              <thead className="sticky top-0 bg-slate-100 text-slate-700">
-                <tr>
-                  <th className="text-left font-semibold px-6 py-4">Subject</th>
-                  <th className="text-left font-semibold px-6 py-4">Grade</th>
-                  <th className="text-left font-semibold px-6 py-4">
-                    Total Mark
-                  </th>
-                  <th className="text-right font-semibold px-6 py-4">
-                    Average
-                  </th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-slate-200">
-                {filteredExams.map((exam) => (
-                  <tr
-                    key={exam.exam_id}
-                    className="hover:bg-slate-50 transition-colors"
-                  >
-                    <td className="px-6 py-4 font-medium text-slate-900">
-                      {exam.subject}
-                    </td>
-                    <td className="px-6 py-4 text-slate-700">
-                      {exam.class_name}
-                    </td>
-                    <td className="px-6 py-4 text-slate-700">
-                      {exam.total_mark}
-                    </td>
-                    <td className="px-6 py-4 text-right font-semibold text-slate-900">
-                      {exam.average_score}
-                    </td>
-                  </tr>
-                ))}
-
-                {filteredExams.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-6 py-10 text-center text-base text-slate-600"
-                    >
-                      No exams found.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : null}
+      </div> : <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-col gap-1 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6"><div><h2 className="font-bold text-slate-900">Exam performance</h2><p className="mt-1 text-sm text-slate-500">Average marks are shown as a percentage of each exam's total mark.</p></div><span className="text-sm text-slate-500">{filteredExams.length} exams</span></div>
+        {filteredExams.length ? <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-6 py-4 font-semibold">Subject</th><th className="px-6 py-4 font-semibold">Grade</th><th className="px-6 py-4 text-right font-semibold">Average mark</th><th className="px-6 py-4 text-right font-semibold">Performance</th></tr></thead><tbody className="divide-y divide-slate-100">{filteredExams.map((exam) => { const total = Number(exam.total_mark); const mark = Number(exam.average_score); const percentage = total > 0 ? Math.max(0, Math.min(100, (mark / total) * 100)) : null; return <tr key={exam.exam_id} className="transition hover:bg-slate-50"><td className="px-6 py-4 font-semibold text-slate-800">{exam.subject || "—"}</td><td className="px-6 py-4 text-slate-600">{exam.class_name || "—"}</td><td className="px-6 py-4 text-right tabular-nums text-slate-700">{Number.isFinite(mark) ? mark.toFixed(1) : "—"} / {total > 0 ? total : "—"}</td><td className="px-6 py-4 text-right font-bold tabular-nums text-slate-900">{percentage === null ? "No results" : `${percentage.toFixed(1)}%`}</td></tr>; })}</tbody></table></div> : <div className="px-6 py-14 text-center"><p className="font-semibold text-slate-800">No exams found</p><p className="mt-1 text-sm text-slate-500">There are no exam records for the selected grade.</p></div>}
+      </section>}
     </div>
   );
 }
