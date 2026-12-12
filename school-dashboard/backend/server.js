@@ -14,9 +14,15 @@ app.use(express.json());
 // MySQL connection
 const db = mysql.createConnection({
   host: process.env.DB_HOST,
+  port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
+  // TiDB Cloud requires TLS. Set DB_SSL=true in the deployment environment.
+  ssl:
+    process.env.DB_SSL === "true"
+      ? { minVersion: "TLSv1.2" }
+      : undefined,
 });
 
 // Connect to MySQL
