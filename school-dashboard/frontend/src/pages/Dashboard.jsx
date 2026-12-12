@@ -2,12 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   HiOutlineAcademicCap,
-  HiOutlineArrowUpRight,
+  HiOutlineArrowNarrowRight,
   HiOutlineBookOpen,
   HiOutlineRefresh,
   HiOutlineUsers,
 } from "react-icons/hi";
-import { TbChartBarPopular } from "react-icons/tb";
+import { TbChartBar } from "react-icons/tb";
 import api from "../services/api";
 
 function StatCard({ label, value, hint, icon: Icon, accent }) {
@@ -161,7 +161,7 @@ export default function Dashboard() {
             className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-[#17264b] shadow-sm transition hover:-translate-y-0.5 hover:bg-sky-50"
           >
             Explore students
-            <HiOutlineArrowUpRight size={17} />
+            <HiOutlineArrowNarrowRight size={17} />
           </button>
           <button
             type="button"
@@ -192,7 +192,7 @@ export default function Dashboard() {
           label="School average"
           value={`${schoolAverage.toFixed(1)}%`}
           hint="Based on student averages"
-          icon={TbChartBarPopular}
+          icon={TbChartBar}
           accent="bg-violet-50 text-violet-700"
         />
         <StatCard
@@ -214,7 +214,7 @@ export default function Dashboard() {
               onClick={() => navigate("/students")}
               className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold text-sky-700 transition hover:bg-sky-50"
             >
-              View directory <HiOutlineArrowUpRight size={15} />
+              View directory <HiOutlineArrowNarrowRight size={15} />
             </button>
           }
         />
