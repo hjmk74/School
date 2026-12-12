@@ -88,7 +88,7 @@ All endpoints are defined in `school-dashboard/backend/server.js`.
 
 ### Requirements
 
-- Node.js 18 or later
+- Node.js 20 or later
 - npm
 - MySQL server
 - A MySQL database with tables and columns expected by the API
